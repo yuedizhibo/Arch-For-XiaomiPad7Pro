@@ -1,0 +1,1 @@
+ATTRS{name}=="Xiaomi Focus Pen*", ENV{LIBINPUT_IGNORE_DEVICE}="1"

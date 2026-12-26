@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=切换到 HyperOS
+Comment=重启并进入 HyperOS
+Exec=sh -c "kdialog --title 切换系统 --yesno 重启并进入HyperOS？ && sudo /usr/local/sbin/muyu-to-hyperos || true"
+Icon=system-reboot
+Terminal=false
+Categories=System;

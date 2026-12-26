@@ -1,0 +1,14 @@
+#!/bin/sh
+# USB network to a PC (172.16.42.1). Binds when the port is in device mode, leaves host mode alone.
+# Identity and functions as proven on this tablet with Windows (2026-12-26): the earlier minimal setup failed to start there.
+G=/sys/kernel/config/usb_gadget/g1; mountpoint -q /sys/kernel/config || mount -t configfs none /sys/kernel/config
+if [ ! -d $G ]; then
+	mkdir -p $G/strings/0x409 $G/configs/c.1/strings/0x409 $G/functions/acm.GS0 $G/functions/ncm.usb0
+	echo 0x1d6b > $G/idVendor; echo 0x0104 > $G/idProduct; echo 0x0100 > $G/bcdDevice; echo 0x0200 > $G/bcdUSB
+	echo 0xEF > $G/bDeviceClass; echo 0x02 > $G/bDeviceSubClass; echo 0x01 > $G/bDeviceProtocol; echo high-speed > $G/max_speed
+	echo muyu-linux > $G/strings/0x409/serialnumber; echo Xiaomi > $G/strings/0x409/manufacturer; echo "Pad 7 Pro Linux" > $G/strings/0x409/product
+	echo "CDC ACM + NCM" > $G/configs/c.1/strings/0x409/configuration; echo 500 > $G/configs/c.1/MaxPower
+	echo 02:11:22:33:44:55 > $G/functions/ncm.usb0/dev_addr; echo 02:11:22:33:44:56 > $G/functions/ncm.usb0/host_addr
+	ln -s $G/functions/acm.GS0 $G/configs/c.1/; ln -s $G/functions/ncm.usb0 $G/configs/c.1/
+fi
+while :; do u=$(ls /sys/class/udc 2>/dev/null | head -n 1); [ -n "$u" ] && [ -z "$(cat $G/UDC)" ] && echo "$u" > $G/UDC 2>/dev/null; sleep 3; done

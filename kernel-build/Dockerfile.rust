@@ -1,0 +1,4 @@
+# Adds the Rust toolchain that the Android Binder driver of Linux 7.4 needs (rustc >= 1.85, bindgen >= 0.71.1).
+FROM muyu-cross-builder:local
+RUN apt-get update -qq && apt-get install -y --no-install-recommends rustc-1.91 rust-1.91-src bindgen-0.71 \
+ && ln -sf /usr/bin/rustc-1.91 /usr/local/bin/rustc && ln -sf /usr/bin/bindgen-0.71 /usr/local/bin/bindgen && rm -rf /var/lib/apt/lists/*

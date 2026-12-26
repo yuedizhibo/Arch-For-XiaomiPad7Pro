@@ -1,0 +1,8 @@
+[Unit]
+Description=Mark the Linux slot as good after a successful start
+After=multi-user.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/muyu-slot-ok
+[Install]
+WantedBy=graphical.target

@@ -1,0 +1,6 @@
+id=muyu_bootmenu
+name=Muyu boot menu return
+version=1
+versionCode=1
+author=yuedizhibo
+description=After HyperOS has finished booting, makes the next restart open the boot menu again (slot @LINUX_SLOT@).

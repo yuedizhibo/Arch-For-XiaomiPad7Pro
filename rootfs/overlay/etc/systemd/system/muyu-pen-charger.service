@@ -1,0 +1,9 @@
+[Unit]
+Description=Focus Pen magnetic charging
+After=multi-user.target
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/bin/muyu-pen-charger.py
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=multi-user.target

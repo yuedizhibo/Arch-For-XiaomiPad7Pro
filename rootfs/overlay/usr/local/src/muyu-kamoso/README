@@ -1,0 +1,4 @@
+Kamoso 26.12.0 (KDE, GPL-2.0-or-later) with switch-camera.patch: a button that changes between the cameras, no mirroring for the back camera,
+2048x1536 instead of 640x480, recording as VP8 (the default Theora only stored two pictures).
+Build: unpack the Kamoso 26.12.0 source, patch -p1 < switch-camera.patch, cmake -DBUILD_DOC=OFF, copy bin/kamoso to /usr/local/lib/muyu-kamoso/. Needs extra-cmake-modules.
+Remove: delete /usr/local/bin/kamoso and /usr/local/lib/muyu-kamoso; the original in /usr/bin is untouched.

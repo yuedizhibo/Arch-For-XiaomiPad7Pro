@@ -1,0 +1,5 @@
+#!/bin/sh
+# Make HyperOS (slot b) active, then restart. slotctl restores the old state if anything fails.
+/usr/local/sbin/slotctl set b --commit | logger -t muyu-to-hyperos
+/usr/local/sbin/slotctl show | grep -q '^boot_b: .*active=1' || { echo "切换失败，未重启" >&2; exit 1; }
+exec systemctl reboot

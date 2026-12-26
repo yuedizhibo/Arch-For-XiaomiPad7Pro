@@ -1,0 +1,72 @@
+#!/bin/sh
+# muyu dual-boot initramfs: chooser first, then Arch Linux or a slot switch.
+export PATH=/bin:/sbin
+ANDROID_SLOT=@ANDROID_SLOT@
+LINUX_SLOT=@LINUX_SLOT@
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+exec </dev/null >/dev/null 2>&1	# no console here: never let a disk become stdout
+mkdir -p /dev/pts /run /tmp /mnt/newroot
+mount -t devpts devpts /dev/pts
+mount -t tmpfs -o mode=0755 tmpfs /run
+log() { echo "muyu-init: $*" > /dev/kmsg; }
+
+find_part() {
+	for u in /sys/class/block/sd*/uevent; do
+		grep -q "^PARTNAME=$1\$" "$u" 2>/dev/null && { basename "$(dirname "$u")"; return 0; }
+	done
+	return 1
+}
+wait_for() { # wait_for TENTHS command...
+	n=$1; shift
+	while [ "$n" -gt 0 ]; do "$@" >/dev/null 2>&1 && return 0; sleep 0.1; n=$((n - 1)); done
+	return 1
+}
+msm_fb() { grep -q msm /proc/fb; }
+
+wait_for 100 find_part userdata || log "UFS partitions did not appear"
+ROOTDEV=$(find_part linux)
+# Read-only first: a failed switch or a broken root never modifies the disk here.
+if [ -n "$ROOTDEV" ] && mount -t ext4 -o ro "/dev/$ROOTDEV" /mnt/newroot && [ -e /mnt/newroot/usr/lib/systemd/systemd ]; then
+	ROOT_OK=1
+else
+	ROOT_OK=0; log "no usable Linux root"
+fi
+
+DEFAULT=linux; TIMEOUT=10
+CONF=/mnt/newroot/etc/muyu-boot.conf
+if [ -r "$CONF" ]; then
+	v=$(sed -n 's/^DEFAULT=\(linux\|android\)$/\1/p' "$CONF" | tail -n 1); [ -n "$v" ] && DEFAULT=$v
+	v=$(sed -n 's/^TIMEOUT=\([0-9]\{1,2\}\)$/\1/p' "$CONF" | tail -n 1); [ -n "$v" ] && TIMEOUT=$v
+fi
+
+wait_for 80 msm_fb || log "display driver not ready, chooser may be unavailable"
+FLAGS=
+while :; do
+	ARGS="--default $DEFAULT --timeout $TIMEOUT $FLAGS"
+	[ "$ROOT_OK" = 1 ] || ARGS="$ARGS --no-linux"
+	bootmenu $ARGS > /run/choice
+	rc=$?
+	log "chooser rc=$rc"
+	if [ "$rc" = 20 ]; then [ "$ROOT_OK" = 1 ] && rc=10 || rc=11; fi
+	case $rc in
+	10)	[ "$ROOT_OK" = 1 ] && break ;;
+	11)	slotctl set "$ANDROID_SLOT" --commit > /run/slotctl.log 2>&1; s=$?
+		while read -r l; do log "$l"; done < /run/slotctl.log
+		if [ "$s" = 0 ]; then
+			umount /mnt/newroot 2>/dev/null; sync; reboot -f
+		fi ;;
+	12)	umount /mnt/newroot 2>/dev/null; sync; rebootarg bootloader ;;
+	13)	umount /mnt/newroot 2>/dev/null; sync; poweroff -f ;;
+	esac
+	FLAGS=--error; TIMEOUT=0
+	sleep 1
+done
+
+# ath12k is built in and loads firmware early; let it finish before the switch.
+wait_for 20 test -d /sys/class/ieee80211/phy0
+mount -o remount,rw,noatime /mnt/newroot || log "root stays read-only"
+for d in proc sys dev run; do mkdir -p "/mnt/newroot/$d"; mount --move "/$d" "/mnt/newroot/$d"; done
+exec switch_root /mnt/newroot /sbin/init

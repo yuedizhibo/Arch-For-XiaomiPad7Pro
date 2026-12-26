@@ -1,0 +1,8 @@
+[ButtonRebinds][TabletTool][Novatek NT36532 Stylus]
+329=Key,Ctrl+Z
+331=MouseButton,273
+332=MouseButton,274
+
+[Libinput][0][0][Novatek NT36532 Stylus]
+OutputName=DSI-1
+TabletToolRelativeMode=false

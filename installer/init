@@ -1,0 +1,42 @@
+#!/bin/sh
+# INSTALLER: RAM boot only. Same start as the read-only probe; a disk is made writable only inside "do", per step.
+export PATH=/bin:/sbin
+mount -t proc proc /proc; mount -t sysfs sysfs /sys; mount -t devtmpfs devtmpfs /dev
+exec </dev/null >/dev/null 2>&1	# the tablet has no console: without this httpd's socket becomes fd 0 and is then overwritten
+mkdir -p /dev/pts /run /tmp /www; mount -t devpts devpts /dev/pts; mount -t tmpfs tmpfs /run; mount -t tmpfs tmpfs /www
+mount -t configfs none /sys/kernel/config
+say() { echo "INSTALLER: $*" > /dev/kmsg; echo "$*" > /dev/tty0; }
+n=100; while [ $n -gt 0 ] && ! grep -qs '^PARTNAME=userdata$' /sys/class/block/sd*/uevent; do sleep 0.1; n=$((n-1)); done
+sleep 1
+for b in /sys/class/block/sd*; do blockdev --setro "/dev/${b##*/}"; done
+for b in /sys/class/block/sd*; do [ "$(cat $b/ro)" = 1 ] || { say "read-only lock failed, stopping. Hold power to restart."; while :; do sleep 60; done; }; done
+mkdir -p /www/cgi-bin; cp /bin/part.cgi /www/cgi-bin/part; cp /bin/do.cgi /www/cgi-bin/do; cp /etc/slots /www/slots.txt
+do.cgi list
+slotctl show > /www/slot.txt 2>&1
+# USB: same identity and functions as the setup proven on this tablet by the upstream project (class EF/02/01, serial port + NCM network)
+G=/sys/kernel/config/usb_gadget/g1; mkdir -p $G/strings/0x409 $G/configs/c.1/strings/0x409 $G/functions/acm.GS0 $G/functions/ncm.usb0
+echo 0x1d6b > $G/idVendor; echo 0x0104 > $G/idProduct; echo 0x0101 > $G/bcdDevice; echo 0x0200 > $G/bcdUSB
+echo 0xEF > $G/bDeviceClass; echo 0x02 > $G/bDeviceSubClass; echo 0x01 > $G/bDeviceProtocol; echo high-speed > $G/max_speed
+echo muyu-installer > $G/strings/0x409/serialnumber; echo Xiaomi > $G/strings/0x409/manufacturer; echo "muyu installer" > $G/strings/0x409/product
+echo "CDC ACM + NCM" > $G/configs/c.1/strings/0x409/configuration; echo 500 > $G/configs/c.1/MaxPower
+echo 02:11:22:33:44:55 > $G/functions/ncm.usb0/dev_addr; echo 02:11:22:33:44:56 > $G/functions/ncm.usb0/host_addr
+ln -s $G/functions/acm.GS0 $G/configs/c.1/; ln -s $G/functions/ncm.usb0 $G/configs/c.1/
+now() { cut -d. -f1 /proc/uptime; }
+(	last=$(now); limit=300; bind=$(now); tries=0
+	while :; do
+		u=$(ls /sys/class/udc 2>/dev/null | head -n 1)
+		if [ -n "$u" ] && [ -z "$(cat $G/UDC)" ]; then echo "$u" > $G/UDC 2>/dev/null; bind=$(now); fi
+		# the PC did not finish connecting: offer the device again, a few times
+		if [ -n "$u" ] && [ "$(cat /sys/class/udc/$u/state)" != configured ] && [ $(( $(now) - bind )) -gt 25 ] && [ $tries -lt 6 ]; then
+			echo "INSTALLER: usb state $(cat /sys/class/udc/$u/state), reconnecting" > /dev/kmsg; tries=$((tries+1)); echo > $G/UDC; sleep 2; echo "$u" > $G/UDC; bind=$(now); fi
+		if [ -d /sys/class/net/usb0 ] && ! ip addr show usb0 | grep -q 172.16.42.1; then ip addr add 172.16.42.1/24 dev usb0; ip link set usb0 up; udhcpd /etc/udhcpd.conf; fi
+		dmesg > /www/dmesg.new; mv /www/dmesg.new /www/dmesg.txt
+		# nobody is using the installer: go back to Android instead of leaving a still picture on the screen. Never during a step.
+		if [ -d /run/lock ] || grep -hiE '^ *[0-9]+: [0-9a-f]+:0050 ' /proc/net/tcp /proc/net/tcp6 2>/dev/null | grep -qvE ':0000 0A '; then last=$(now); limit=1200; fi
+		[ $(( $(now) - last )) -gt $limit ] && { say "no PC for $limit s, restarting"; sleep 1; reboot -f; }
+		sleep 3
+	done ) &
+( while :; do [ -c /dev/ttyGS0 ] && sh < /dev/ttyGS0 > /dev/ttyGS0 2>&1; sleep 2; done ) &	# spare channel if the network does not come up
+httpd -p 80 -h /www
+say "installer ready, connect USB. Nothing is written until the PC asks for it."
+b=/sys/class/backlight; while :; do sleep 30; for x in $b/*/brightness; do [ -e "$x" ] && echo 60 > "$x"; done; done	# dim: long copies must not wear the screen

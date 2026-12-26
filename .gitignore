@@ -1,0 +1,11 @@
+work/
+out/
+pad-backup/
+logs/
+*.img
+*.apk
+__pycache__/
+*.pyc
+初始密码.txt
+password.txt
+bootmenu/text.h

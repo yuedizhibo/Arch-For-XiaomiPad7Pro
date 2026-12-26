@@ -1,0 +1,170 @@
+From aeb8d2cc42e06d14c5378779b78be8546de5ed3d Mon Sep 17 00:00:00 2001
+From: Yuedi <61767185+yuedizhibo@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 08:23:19 +0100
+Subject: [PATCH 42/42] muyu: enable the IR LED on QUP0 SE1
+
+Clock, pin function and bus parameters are taken from the stock device tree
+(qupv3_se1_spi, GCC index 67 = wrap0_s1) and the vendor gcc-cliffs and
+pinctrl-cliffs sources. Not tested on hardware yet.
+---
+ .../boot/dts/qcom/sm8635-xiaomi-muyu.dts      | 29 +++++++++++++++
+ drivers/clk/qcom/gcc-sm8635.c                 | 35 +++++++++++++++++++
+ drivers/pinctrl/qcom/pinctrl-sm8635.c         | 14 +++++---
+ 3 files changed, 74 insertions(+), 4 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8635-xiaomi-muyu.dts b/arch/arm64/boot/dts/qcom/sm8635-xiaomi-muyu.dts
+index 3a544fa51..c44369dab 100644
+--- a/arch/arm64/boot/dts/qcom/sm8635-xiaomi-muyu.dts
++++ b/arch/arm64/boot/dts/qcom/sm8635-xiaomi-muyu.dts
+@@ -2214,6 +2214,13 @@ disp0_reset_n_suspend: disp0-reset-n-suspend-state {
+ 				bias-pull-down;
+ 			};
+ 
++			qup_spi1_default: qup-spi1-default-state {
++				pins = "gpio4", "gpio5", "gpio6", "gpio7";
++				function = "qup0_se1";
++				drive-strength = <6>;
++				bias-disable;
++			};
++
+ 			qup_i2c3_default: qup-i2c3-default-state {
+ 				pins = "gpio12", "gpio13";
+ 				function = "qup0_se3";
+@@ -2913,6 +2920,28 @@ backlight: backlight@11 {
+ 				};
+ 			};
+ 
++			/* IR LED: MOSI-driven, as in the stock muyu overlay (qupv3_se1_spi) */
++			spi1: spi@a84000 {
++				compatible = "qcom,geni-spi";
++				reg = <0x0 0x00a84000 0x0 0x4000>;
++				interrupts = <GIC_SPI 354 IRQ_TYPE_LEVEL_HIGH>;
++				clocks = <&gcc GCC_QUPV3_WRAP1_S1_CLK>;
++				clock-names = "se";
++				pinctrl-0 = <&qup_spi1_default>;
++				pinctrl-names = "default";
++				dmas = <&gpi_dma0 0 1 QCOM_GPI_SPI>,
++				       <&gpi_dma0 1 1 QCOM_GPI_SPI>;
++				dma-names = "tx", "rx";
++				#address-cells = <1>;
++				#size-cells = <0>;
++
++				led-controller@0 {
++					compatible = "ir-spi-led";
++					reg = <0>;
++					spi-max-frequency = <19200000>;
++				};
++			};
++
+ 			i2c3: i2c@a8c000 {
+ 				compatible = "qcom,geni-i2c";
+ 				reg = <0x0 0x00a8c000 0x0 0x4000>;
+diff --git a/drivers/clk/qcom/gcc-sm8635.c b/drivers/clk/qcom/gcc-sm8635.c
+index 940a0676c..9ef99e3e3 100644
+--- a/drivers/clk/qcom/gcc-sm8635.c
++++ b/drivers/clk/qcom/gcc-sm8635.c
+@@ -655,6 +655,21 @@ static struct clk_rcg2 gcc_qupv3_wrap0_s0_clk_src = {
+ 	},
+ };
+ 
++static struct clk_rcg2 gcc_qupv3_wrap0_s1_clk_src = {
++	.cmd_rcgr = 0x18148,
++	.mnd_width = 16,
++	.hid_width = 5,
++	.parent_map = gcc_parent_map_0,
++	.freq_tbl = ftbl_gcc_qupv3_se_clk_src,
++	.clkr.hw.init = &(const struct clk_init_data) {
++		.name = "gcc_qupv3_wrap0_s1_clk_src",
++		.parent_data = gcc_parent_data_0,
++		.num_parents = ARRAY_SIZE(gcc_parent_data_0),
++		.flags = CLK_SET_RATE_PARENT,
++		.ops = &clk_rcg2_ops,
++	},
++};
++
+ static struct clk_rcg2 gcc_qupv3_wrap0_s3_clk_src = {
+ 	.cmd_rcgr = 0x18290,
+ 	.mnd_width = 16,
+@@ -823,6 +838,24 @@ static struct clk_branch gcc_qupv3_wrap0_s0_clk = {
+ 	},
+ };
+ 
++static struct clk_branch gcc_qupv3_wrap0_s1_clk = {
++	.halt_reg = 0x1813c,
++	.halt_check = BRANCH_HALT_VOTED,
++	.clkr = {
++		.enable_reg = 0x52008,
++		.enable_mask = BIT(23),
++		.hw.init = &(const struct clk_init_data) {
++			.name = "gcc_qupv3_wrap0_s1_clk",
++			.parent_hws = (const struct clk_hw*[]) {
++				&gcc_qupv3_wrap0_s1_clk_src.clkr.hw,
++			},
++			.num_parents = 1,
++			.flags = CLK_SET_RATE_PARENT,
++			.ops = &clk_branch2_ops,
++		},
++	},
++};
++
+ static struct clk_branch gcc_qupv3_wrap0_s3_clk = {
+ 	.halt_reg = 0x18284,
+ 	.halt_check = BRANCH_HALT_VOTED,
+@@ -1508,6 +1541,8 @@ static struct clk_regmap *gcc_sm8635_clocks[] = {
+ 	[GCC_QUPV3_WRAP_1_S_AHB_CLK] = &gcc_qupv3_wrap_0_s_ahb_clk.clkr,
+ 	[GCC_QUPV3_WRAP1_S0_CLK] = &gcc_qupv3_wrap0_s0_clk.clkr,
+ 	[GCC_QUPV3_WRAP1_S0_CLK_SRC] = &gcc_qupv3_wrap0_s0_clk_src.clkr,
++	[GCC_QUPV3_WRAP1_S1_CLK] = &gcc_qupv3_wrap0_s1_clk.clkr,
++	[GCC_QUPV3_WRAP1_S1_CLK_SRC] = &gcc_qupv3_wrap0_s1_clk_src.clkr,
+ 	[GCC_QUPV3_WRAP1_S3_CLK] = &gcc_qupv3_wrap0_s3_clk.clkr,
+ 	[GCC_QUPV3_WRAP1_S3_CLK_SRC] = &gcc_qupv3_wrap0_s3_clk_src.clkr,
+ 	[GCC_QUPV3_WRAP1_S4_CLK] = &gcc_qupv3_wrap0_s4_clk.clkr,
+diff --git a/drivers/pinctrl/qcom/pinctrl-sm8635.c b/drivers/pinctrl/qcom/pinctrl-sm8635.c
+index 1b7c185a1..c0c67f0ed 100644
+--- a/drivers/pinctrl/qcom/pinctrl-sm8635.c
++++ b/drivers/pinctrl/qcom/pinctrl-sm8635.c
+@@ -449,6 +449,7 @@ enum sm8635_functions {
+ 	msm_mux_gpio,
+ 	msm_mux_egpio,
+ 	msm_mux_qup0_se0,
++	msm_mux_qup0_se1,
+ 	msm_mux_qup0_se3,
+ 	msm_mux_qup0_se4,
+ 	msm_mux_qup1_se0,
+@@ -516,6 +517,10 @@ static const char *const qup0_se0_groups[] = {
+ 	"gpio52", "gpio53",
+ };
+ 
++static const char *const qup0_se1_groups[] = {
++	"gpio4", "gpio5", "gpio6", "gpio7",
++};
++
+ static const char *const qup0_se3_groups[] = {
+ 	"gpio12", "gpio13",
+ };
+@@ -582,6 +587,7 @@ static const struct pinfunction sm8635_functions[] = {
+ 	MSM_GPIO_PIN_FUNCTION(gpio),
+ 	MSM_PIN_FUNCTION(egpio),
+ 	MSM_PIN_FUNCTION(qup0_se0),
++	MSM_PIN_FUNCTION(qup0_se1),
+ 	MSM_PIN_FUNCTION(qup0_se3),
+ 	MSM_PIN_FUNCTION(qup0_se4),
+ 	MSM_PIN_FUNCTION(qup1_se0),
+@@ -601,10 +607,10 @@ static const struct msm_pingroup sm8635_groups[] = {
+ 	[1] = PINGROUP(1, qup1_se0, _),
+ 	[2] = PINGROUP(2, _, _),
+ 	[3] = PINGROUP(3, _, _),
+-	[4] = PINGROUP(4, _, _),
+-	[5] = PINGROUP(5, _, _),
+-	[6] = PINGROUP(6, _, _),
+-	[7] = PINGROUP(7, _, _),
++	[4] = PINGROUP(4, qup0_se1, _),
++	[5] = PINGROUP(5, qup0_se1, _),
++	[6] = PINGROUP(6, qup0_se1, _),
++	[7] = PINGROUP(7, qup0_se1, _),
+ 	[8] = PINGROUP(8, _, _),
+ 	[9] = PINGROUP(9, _, _),
+ 	[10] = PINGROUP(10, _, _),
+-- 
+2.47.3
+

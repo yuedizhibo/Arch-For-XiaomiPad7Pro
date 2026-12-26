@@ -1,0 +1,11 @@
+[Trigger]
+Operation = Upgrade
+Type = Package
+Target = ksystemstats
+Target = libksysguard
+Target = qt6-base
+
+[Action]
+Description = Rebuilding the Adreno GPU sensors for the system monitor...
+When = PostTransaction
+Exec = /usr/local/src/muyu-gpumon/build.sh

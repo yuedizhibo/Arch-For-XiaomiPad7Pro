@@ -1,0 +1,7 @@
+[Unit]
+Description=USB network gadget
+[Service]
+ExecStart=/usr/local/sbin/muyu-usb
+Restart=on-failure
+[Install]
+WantedBy=multi-user.target

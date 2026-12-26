@@ -1,0 +1,10 @@
+[Unit]
+Description=Import factory sensor calibration (read-only from persist)
+After=local-fs.target systemd-udev-settle.service
+Before=hexagonrpcd-muyu.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/muyu-sensors-import
+[Install]
+WantedBy=multi-user.target

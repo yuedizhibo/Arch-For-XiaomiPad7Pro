@@ -1,0 +1,5 @@
+#!/bin/sh
+# Kamoso with a camera switch button (source: /usr/local/src/muyu-kamoso). If a system update made it unusable, start the original.
+k=/usr/local/lib/muyu-kamoso/kamoso
+if [ -x $k ] && ! ldd -r $k 2>&1 | grep -qE "not found|undefined symbol"; then exec $k "$@"; fi
+exec /usr/bin/kamoso "$@"

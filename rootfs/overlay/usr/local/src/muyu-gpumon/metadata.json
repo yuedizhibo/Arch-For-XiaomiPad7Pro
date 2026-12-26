@@ -1,0 +1,1 @@
+{ "providerName": "gpu_msm", "KPlugin": { "Name": "Adreno GPU", "Description": "GPU sensors for Qualcomm Adreno" } }

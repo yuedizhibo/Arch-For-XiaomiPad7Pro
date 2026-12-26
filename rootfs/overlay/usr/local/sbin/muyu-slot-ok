@@ -1,0 +1,5 @@
+#!/bin/sh
+# After "fastboot set_active a" the slot has a limited number of tries. Mark it good once Linux is up.
+# Does nothing when slot a is not the active one (for example in a RAM-only trial boot).
+s=$(/usr/local/sbin/slotctl show | grep '^boot_a: ') || exit 0
+case $s in *active=1*successful=0*) exec /usr/local/sbin/slotctl set a --commit;; esac

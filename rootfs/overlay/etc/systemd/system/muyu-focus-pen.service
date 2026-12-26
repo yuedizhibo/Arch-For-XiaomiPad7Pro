@@ -1,0 +1,12 @@
+[Unit]
+Description=Focus Pen pressure bridge (set PEN_MAC in /etc/muyu-pen.conf, then enable)
+After=bluetooth.service
+Wants=bluetooth.service
+ConditionPathExists=/etc/muyu-pen.conf
+[Service]
+EnvironmentFile=/etc/muyu-pen.conf
+ExecStart=/usr/bin/python3 /usr/local/bin/focus_pen_ble.py ${PEN_MAC}
+Restart=always
+RestartSec=3
+[Install]
+WantedBy=multi-user.target

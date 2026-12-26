@@ -1,0 +1,11 @@
+#!/bin/sh
+# KWin claims the accelerometer the moment iio-sensor-proxy appears on D-Bus, a few ms before the sensor is open.
+# iio-sensor-proxy 3.9 then only counts the claim and never starts the sensor: no auto-rotation after every sleep.
+# So hold KWin for well under a second while the service starts. Used by the drop-in for iio-sensor-proxy.service.
+k=$(pgrep -x kwin_wayland) || exit 0
+case $1 in
+hold) kill -STOP $k ;;
+go) sleep 0.4; kill -CONT $k ;;
+release) kill -CONT $k ;;
+esac
+exit 0

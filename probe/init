@@ -1,0 +1,30 @@
+#!/bin/sh
+# READ-ONLY probe: RAM boot only. Locks every disk read-only, then serves data over USB (172.16.42.1).
+export PATH=/bin:/sbin
+mount -t proc proc /proc; mount -t sysfs sysfs /sys; mount -t devtmpfs devtmpfs /dev
+mkdir -p /dev/pts /run /tmp /www; mount -t devpts devpts /dev/pts; mount -t tmpfs tmpfs /run; mount -t tmpfs tmpfs /www
+mount -t configfs none /sys/kernel/config
+say() { echo "PROBE: $*" > /dev/kmsg; echo "$*" > /dev/tty0; }
+lock() { # block layer rejects writes from here on, for disks and partitions
+	for b in /sys/class/block/sd*; do n=${b##*/}; [ -b "/dev/$n" ] && [ "$(cat $b/ro)" = 0 ] && blockdev --setro "/dev/$n"; done
+}
+n=100; while [ $n -gt 0 ] && ! grep -qs '^PARTNAME=userdata$' /sys/class/block/sd*/uevent; do sleep 0.1; n=$((n-1)); done
+sleep 1; lock
+bad=0; cnt=0; for b in /sys/class/block/sd*; do cnt=$((cnt+1)); [ "$(cat $b/ro)" = 1 ] || bad=$((bad+1)); done
+rm -f /dev/bsg/* /dev/ufs-bsg* /dev/sg*	# no raw command path to the UFS either
+say "block devices: $cnt, still writable: $bad"
+if [ "$bad" != 0 ] || [ "$cnt" = 0 ]; then say "read-only lock failed, not exposing anything. Hold power to restart."; while :; do sleep 60; done; fi
+{ for b in /sys/class/block/sd*; do p=$(sed -n 's/^PARTNAME=//p' $b/uevent); [ -n "$p" ] && echo "$p ${b##*/} $(( $(cat $b/size) * 512 ))"; done; } > /www/partitions.txt
+for d in /sys/class/block/sd?; do k=${d##*/}; dd if=/dev/$k bs=4096 count=12 of=/www/gpt_$k.bin 2>/dev/null; done
+slotctl show > /www/slot.txt 2>&1
+G=/sys/kernel/config/usb_gadget/g1; mkdir -p $G/strings/0x409 $G/configs/c.1 $G/functions/ncm.usb0; echo 0x1d6b > $G/idVendor; echo 0x0104 > $G/idProduct
+echo "muyu read-only probe" > $G/strings/0x409/product; ln -s $G/functions/ncm.usb0 $G/configs/c.1/
+(	while :; do
+		u=$(ls /sys/class/udc 2>/dev/null | head -n 1); [ -n "$u" ] && [ -z "$(cat $G/UDC)" ] && echo "$u" > $G/UDC 2>/dev/null
+		if [ -d /sys/class/net/usb0 ] && ! ip addr show usb0 | grep -q 172.16.42.1; then ip addr add 172.16.42.1/24 dev usb0; ip link set usb0 up; udhcpd /etc/udhcpd.conf; fi
+		dmesg > /www/dmesg.new; mv /www/dmesg.new /www/dmesg.txt; cat /proc/bus/input/devices > /www/input.txt; lock; sleep 3
+	done ) &
+mkdir -p /www/cgi-bin; cp /bin/part.cgi /www/cgi-bin/part; httpd -p 172.16.42.1:80 -h /www 2>/dev/null || httpd -p 80 -h /www
+# show the chooser too, so display, touch and keys get tested; its result is only logged
+sleep 6; bootmenu --timeout 0 > /www/menu.txt 2>&1; echo "rc=$?" >> /www/menu.txt; say "menu: $(cat /www/menu.txt)"
+while :; do sleep 60; done

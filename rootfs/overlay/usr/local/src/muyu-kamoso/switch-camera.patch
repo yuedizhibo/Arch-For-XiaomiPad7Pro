@@ -1,0 +1,222 @@
+diff -ru src/CMakeLists.txt new/CMakeLists.txt
+--- src/CMakeLists.txt	2026-12-03 18:00:50.000000000 +0100
++++ new/CMakeLists.txt	2026-12-26 18:05:17.934062000 +0100
+@@ -47,6 +47,7 @@
+ find_package(PkgConfig REQUIRED)
+ pkg_check_modules(GStreamer IMPORTED_TARGET gstreamer-1.0>=${GSTREAMER_MIN_VERSION})
+ pkg_check_modules(GStreamerVideo IMPORTED_TARGET gstreamer-video-1.0)
++pkg_check_modules(GStreamerPbutils REQUIRED IMPORTED_TARGET gstreamer-pbutils-1.0)
+ 
+ include(ECMQMLModules)
+ 
+@@ -57,13 +58,11 @@
+ add_definitions(-DQT_NO_URL_CAST_FROM_STRING)
+ 
+ add_subdirectory(src)
+-add_subdirectory(icons)
+ 
+ if (BUILD_DOC)
+     add_subdirectory(doc)
+     kdoctools_install(po)
+ endif()
+-ki18n_install(po)
+ 
+ install(FILES org.kde.kamoso.appdata.xml DESTINATION ${KDE_INSTALL_METAINFODIR})
+ 
+diff -ru src/src/CMakeLists.txt new/src/CMakeLists.txt
+--- src/src/CMakeLists.txt	2026-12-03 18:00:50.000000000 +0100
++++ new/src/CMakeLists.txt	2026-12-26 18:05:17.934062000 +0100
+@@ -20,7 +20,7 @@
+ target_link_libraries(kamoso
+     Qt::Core Qt::Gui Qt::Widgets Qt::Quick
+     KF6::KIOFileWidgets KF6::ConfigGui KF6::I18n KF6::Notifications
+-    PkgConfig::GStreamerVideo PkgConfig::GStreamer
++    PkgConfig::GStreamerVideo PkgConfig::GStreamerPbutils PkgConfig::GStreamer
+ )
+ 
+ install(TARGETS kamoso ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+diff -ru src/src/device.cpp new/src/device.cpp
+--- src/src/device.cpp	2026-12-03 18:00:50.000000000 +0100
++++ new/src/device.cpp	2026-12-26 18:05:17.934062000 +0100
+@@ -21,7 +21,10 @@
+ {
+     // The value returned here is later used to identify
+     // the camera device we are dealing with.
+-    QString objectId = structureValue(st, "object.id");
++    // libcamera's path stays the same after a restart, object.id does not
++    QString objectId = structureValue(st, "api.libcamera.path");
++    if (objectId.isEmpty())
++        objectId = structureValue(st, "object.id");
+     if (!objectId.isEmpty()) {
+         return objectId;
+     } else {
+@@ -39,6 +42,7 @@
+ {
+     auto st = gst_device_get_properties(device);
+     m_objectId = objectIdFromProperties(st);
++    m_back = structureValue(st, "api.libcamera.location") == QLatin1String("back");
+     gst_structure_free(st);
+     setObjectName(m_objectId);
+ }
+@@ -68,6 +72,15 @@
+     Q_EMIT filtersChanged(newFilters);
+ }
+ 
++bool Device::supports(const GstCaps *caps) const
++{
++    GstCaps *all = gst_device_get_caps(m_device);
++    const bool ok = all && gst_caps_can_intersect(all, caps);
++    if (all)
++        gst_caps_unref(all);
++    return ok;
++}
++
+ GstElement* Device::createElement()
+ {
+     return gst_device_create_element(m_device, m_description.toUtf8().constData());
+diff -ru src/src/device.h new/src/device.h
+--- src/src/device.h	2026-12-03 18:00:50.000000000 +0100
++++ new/src/device.h	2026-12-26 18:05:17.934062000 +0100
+@@ -19,6 +19,7 @@
+ class Device : public QObject
+ {
+     Q_OBJECT
++    Q_PROPERTY(bool back READ isBack CONSTANT)
+     Q_PROPERTY(QString filters READ filters WRITE setFilters NOTIFY filtersChanged)
+ 
+     public:
+@@ -26,6 +27,8 @@
+         ~Device();
+         QString description() const { return m_description; }
+         QString objectId() const;
++        bool isBack() const { return m_back; }
++        bool supports(const GstCaps *caps) const;
+         void setFilters(const QString &filters);
+         QString filters() const { return m_filters; }
+ 
+@@ -40,6 +43,7 @@
+         const QString m_description;
+         GstDevice *const m_device;
+         QString m_objectId;
++        bool m_back = false;
+         QString m_filters;
+ };
+ 
+diff -ru src/src/devicemanager.cpp new/src/devicemanager.cpp
+--- src/src/devicemanager.cpp	2026-12-03 18:00:50.000000000 +0100
++++ new/src/devicemanager.cpp	2026-12-26 17:27:13.302062000 +0100
+@@ -154,6 +154,7 @@
+     beginInsertRows({}, s, s);
+     m_deviceList.append(d);
+     endInsertRows();
++    Q_EMIT countChanged();
+ 
+     if (!m_playingDevice) {
+         setPlayingDevice(m_deviceList.constFirst());
+@@ -176,6 +177,7 @@
+             dev->deleteLater();
+             m_deviceList.removeAt(i);
+             endRemoveRows();
++            Q_EMIT countChanged();
+             break;
+         }
+     }
+diff -ru src/src/qml/Main.qml new/src/qml/Main.qml
+--- src/src/qml/Main.qml	2026-12-03 18:00:50.000000000 +0100
++++ new/src/qml/Main.qml	2026-12-26 17:27:13.302062000 +0100
+@@ -217,7 +217,22 @@
+         rightPadding: 0
+         leftPadding: 0
+ 
+-        actions: [ videoMode, photoMode, burstMode, about ]
++        actions: [ switchCamera, videoMode, photoMode, burstMode, about ]
++
++        Kirigami.Action {
++            id: switchCamera
++            icon.name: "view-refresh-symbolic"
++            text: Qt.locale().name.startsWith("zh") ? "切换摄像头" : "Switch Camera"
++            visible: DeviceManager.count > 1
++            enabled: !videoMode.checked && !burstMode.checked
++            onTriggered: {
++                let next = 0
++                for (let i = 0; i < DeviceManager.count; ++i)
++                    if (DeviceManager.deviceAt(i) === DeviceManager.playingDevice)
++                        next = (i + 1) % DeviceManager.count
++                DeviceManager.playingDevice = DeviceManager.deviceAt(next)
++            }
++        }
+ 
+         Kirigami.Action {
+             readonly property var p0: Component {
+diff -ru src/src/video/webcamcontrol.cpp new/src/video/webcamcontrol.cpp
+--- src/src/video/webcamcontrol.cpp	2026-12-03 18:00:50.000000000 +0100
++++ new/src/video/webcamcontrol.cpp	2026-12-26 18:05:17.934062000 +0100
+@@ -25,6 +25,7 @@
+ #include <gst/gstbus.h>
+ #include <gst/gstmessage.h>
+ #include <gst/gst.h>
++#include <gst/pbutils/encoding-profile.h>
+ 
+ #include <QDir>
+ #include <QDebug>
+@@ -266,6 +267,27 @@
+     wc->setReadyForCapture(is_ready);
+ }
+ 
++// The default Theora encoder only stored a few pictures per recording, VP8 in real-time mode keeps up
++static GstEncodingProfile *recordingProfile()
++{
++    GstCaps *caps = gst_caps_new_empty_simple("video/x-matroska");
++    auto container = gst_encoding_container_profile_new("kamoso", nullptr, caps, nullptr);
++    gst_caps_unref(caps);
++
++    caps = gst_caps_new_empty_simple("video/x-vp8");
++    auto video = gst_encoding_video_profile_new(caps, nullptr, nullptr, 0);
++    gst_caps_unref(caps);
++    gst_encoding_video_profile_set_variableframerate(video, TRUE);
++    gst_encoding_profile_set_element_properties(GST_ENCODING_PROFILE(video), gst_structure_from_string(
++        "element-properties-map, map={[vp8enc,deadline=(gint64)1,cpu-used=8,threads=4,target-bitrate=8000000]}", nullptr));
++    gst_encoding_container_profile_add_profile(container, GST_ENCODING_PROFILE(video));
++
++    caps = gst_caps_new_empty_simple("audio/x-vorbis");
++    gst_encoding_container_profile_add_profile(container, GST_ENCODING_PROFILE(gst_encoding_audio_profile_new(caps, nullptr, nullptr, 0)));
++    gst_caps_unref(caps);
++    return GST_ENCODING_PROFILE(container);
++}
++
+ bool WebcamControl::playDevice(Device *device)
+ {
+     Q_ASSERT(device);
+@@ -323,8 +345,21 @@
+         gst_bus_add_watch (gst_pipeline_get_bus(m_pipeline.data()), &webcamWatch, this);
+         g_object_set(m_pipeline.data(), "camera-source", m_cameraSource.data(), nullptr);
+         g_object_set(m_pipeline.data(), "viewfinder-sink", m_viewfinder.data(), nullptr);
++        GstEncodingProfile *profile = recordingProfile();
++        g_object_set(m_pipeline.data(), "video-profile", profile, nullptr);
++        g_object_unref(profile);
+     }
+ 
++    // Without this the first size on offer is used, 640x480. One size for everything, changing it while running is unreliable
++    GstCaps *caps = gst_caps_from_string("video/x-raw,width=2048,height=1536");
++    if (!device->supports(caps)) {
++        gst_caps_unref(caps);
++        caps = nullptr;
++    }
++    g_object_set(m_pipeline.data(), "viewfinder-caps", caps, "image-capture-caps", caps, "video-capture-caps", caps, nullptr);
++    if (caps)
++        gst_caps_unref(caps);
++
+     setVideoSettings();
+ 
+     gst_element_set_state(GST_ELEMENT(m_pipeline.data()), GST_STATE_PLAYING);
+@@ -454,7 +489,9 @@
+         gst_element_set_state(GST_ELEMENT(m_pipeline.data()), GST_STATE_NULL);
+ 
+     QString filters = QStringLiteral("videoflip video-direction=auto");
+-    if (m_mirror)
++    // A mirrored picture is only expected from the camera that faces the user
++    const auto playing = DeviceManager::self()->playingDevice();
++    if (m_mirror && !(playing && playing->isBack()))
+         filters += QStringLiteral(" ! videoflip video-direction=horiz");
+ 
+     if (!m_extraFilters.isEmpty()) {

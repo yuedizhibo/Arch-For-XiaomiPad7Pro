@@ -1,0 +1,23 @@
+--- a/src/libcamera/software_isp/debayer_egl.cpp
++++ b/src/libcamera/software_isp/debayer_egl.cpp
+@@ -340,10 +340,17 @@
+ 	window_.height = outputCfg.size.height;
+ 
+ 	/*
+-	 * Don't pass x,y from window_ since process() already adjusts for it.
+-	 * But crop the window to 2/3 of its width and height for speedup.
++	 * The shader scales the input to the output size, and the statistics
++	 * are taken from the full input buffer without any offset. Use the part
++	 * of the input that is visible in the output. A window of the output
++	 * size would only cover the top left corner of the input, which gives
++	 * wrong white balance and exposure for small outputs.
+ 	 */
+-	stats_->setWindow(Rectangle(window_.size()));
++	const double scale = std::max(static_cast<double>(outputSize_.width) / nativeOutputSize_.width,
++				      static_cast<double>(outputSize_.height) / nativeOutputSize_.height);
++	const Size visible = Size(outputSize_.width / scale, outputSize_.height / scale)
++				     .boundedTo(inputCfg.size);
++	stats_->setWindow(visible.centeredTo(Rectangle(inputCfg.size).center()));
+ 
+ 	inputBufferCount_ = inputCfg.bufferCount;
+ 	outputBufferCount_ = outputCfg.bufferCount;

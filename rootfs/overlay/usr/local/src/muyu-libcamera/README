@@ -1,0 +1,4 @@
+libcamera 0.7.2 with gpu-stats-window.patch. The original measures white balance and exposure only in the top left corner of the
+picture when the GPU processes it, so small previews (Kamoso: 640x480) turned blue. Upstream still has the error on 2026-12-27.
+Installed in /usr/local/lib/muyu-libcamera, preferred through /etc/ld.so.conf.d/00-muyu-libcamera.conf. Arch's files are untouched.
+Remove: delete that .conf file and run ldconfig. A new libcamera version with another library number is used automatically.

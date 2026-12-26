@@ -1,0 +1,8 @@
+#!/bin/sh
+# Copy the factory sensor calibration from Android's persist partition once. persist is mounted read-only.
+D=/usr/share/qcom/sm8635/xiaomi/muyu/sensors/persist_registry; mkdir -p "$D"
+[ -n "$(ls -A "$D")" ] && exit 0
+p=$(readlink -f /dev/disk/by-partlabel/persist) && [ -b "$p" ] || { echo "no persist partition"; exit 0; }
+m=$(mktemp -d); mount -t ext4 -o ro,noload,nodev,nosuid,noexec "$p" "$m" || exit 0
+[ -d "$m/sensors/registry/registry" ] && cp -r --no-preserve=ownership "$m/sensors/registry/registry/." "$D/" && echo "imported $(ls "$D" | wc -l) files"
+umount "$m"; rmdir "$m"

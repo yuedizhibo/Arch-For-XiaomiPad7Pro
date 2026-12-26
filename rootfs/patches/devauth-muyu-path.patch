@@ -1,0 +1,32 @@
+diff --git a/main.c b/main.c
+index c28231f..b9f8af6 100644
+--- a/main.c
++++ b/main.c
+@@ -72,6 +72,9 @@ struct nanosic_auth_req {
+ int main() {
+ 	Object root_env = Object_NULL;
+ 	Object client_env = Object_NULL;
++	/* set before the first goto exit, which releases all four */
++	Object app_loader = Object_NULL;
++	Object app_controller = Object_NULL;
+ 	int ret;
+ 
+ 	ret = MinkCom_getRootEnvObject(&root_env);
+@@ -86,16 +89,13 @@ int main() {
+ 		goto exit;
+ 	}
+ 
+-	Object app_loader = Object_NULL;
+-	Object app_controller = Object_NULL;
+-
+ 	ret = IClientEnv_open(client_env, 122, &app_loader);
+ 	if (ret) {
+ 		syslog(LOG_ERR, "Failed to get QSEECOM App Loader object, err=%d\n", ret);
+ 		goto exit;
+ 	}
+ 
+-	ret = qseecom_start_tzapp(app_loader, "/usr/lib/firmware/qcom/sm8550/sheng", "devauth", &app_controller);
++	ret = qseecom_start_tzapp(app_loader, "/usr/lib/firmware/qcom/sm8635/muyu", "devauth", &app_controller);
+ 	if (ret) {
+ 		goto exit;
+ 	}
