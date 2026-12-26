@@ -45,10 +45,14 @@ i 755 "$repo/rootfs/muyu-resume-watchdog.sh" /usr/lib/systemd/system-sleep/muyu-
 i 755 "$repo/dualboot/focus_pen_ble.py" /usr/local/bin/focus_pen_ble.py; i 755 "$repo/rootfs/pen_charger/muyu-pen-charger.py" /usr/local/bin/muyu-pen-charger.py; i 755 "$repo/rootfs/power_mode/muyu-power-mode.py" /usr/local/bin/muyu-power-mode.py
 i 644 "$repo/rootfs/power_mode/muyu-power-mode.service" /etc/systemd/system/muyu-power-mode.service; for p in pen_charger/org.muyu.pencharger power_mode/org.muyu.powermode; do mkdir -p "$R/usr/share/plasma/plasmoids"; cp -r --no-preserve=ownership "$repo/rootfs/$p" "$R/usr/share/plasma/plasmoids/"; done
 i 644 "$repo/rootfs/keyd/xiaomi-keyboard.conf" /etc/keyd/xiaomi-keyboard.conf; i 644 "$repo/userspace/muyu-fprintd/fprintd.service" /usr/share/muyu/fprintd-experimental.service
-i 755 "$A/arm64/slotctl" /usr/local/sbin/slotctl; cp -r "$here/overlay/." "$R/"; chmod 600 "$R"/etc/NetworkManager/system-connections/*.nmconnection; chmod 755 "$R"/usr/local/sbin/*; chmod -R go+rX "$R/usr/share/plasma" "$R/usr/local" "$R/usr/share/muyu" "$R/usr/lib/firefox/browser/defaults" "$R/etc/systemd" "$R/etc/udev"
+i 755 "$A/arm64/slotctl" /usr/local/sbin/slotctl; cp -r "$here/overlay/." "$R/"
+# the same permissions whatever umask the repository was cloned with
+(cd "$here/overlay"; find . -mindepth 1 ! -type l -print0) | (cd "$R"; xargs -0 chmod go+rX)
+chmod 600 "$R"/etc/NetworkManager/system-connections/*.nmconnection; chmod 755 "$R"/usr/local/sbin/*; chmod -R go+rX "$R/usr/share/plasma" "$R/usr/local" "$R/usr/share/muyu" "$R/usr/lib/firefox/browser/defaults" "$R/etc/systemd" "$R/etc/udev"
 for f in power_mode:muyu-power-mode pen_charger:muyu-pen-charger; do python3 -I -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' "$R/usr/local/bin/${f#*:}.py"; done
 chmod 755 "$R"/usr/local/bin/kamoso "$R"/usr/local/lib/muyu-kamoso/kamoso "$R"/usr/local/src/*/build.sh "$R"/usr/lib/systemd/system-sleep/muyu-bt-resume
 # patched libcamera (usr/local/src/muyu-libcamera), found first through /etc/ld.so.conf.d/00-muyu-libcamera.conf
+mkdir -p "$R/usr/local/share/libcamera"; ln -sfn /usr/share/libcamera/ipa "$R/usr/local/share/libcamera/ipa"	# where that library looks for its settings
 tar -xzf "$R/usr/local/src/muyu-libcamera/built-files.tgz" -C "$R" --no-same-owner usr/local/lib/muyu-libcamera
 ch /usr/local/src/muyu-gpumon/build.sh
 mkdir -p "$R"/home/muyu/{Documents,Downloads,Music,Pictures,Public,Templates,Videos}
