@@ -51,6 +51,7 @@ chmod 755 "$R"/usr/local/bin/kamoso "$R"/usr/local/lib/muyu-kamoso/kamoso "$R"/u
 # patched libcamera (usr/local/src/muyu-libcamera), found first through /etc/ld.so.conf.d/00-muyu-libcamera.conf
 tar -xzf "$R/usr/local/src/muyu-libcamera/built-files.tgz" -C "$R" --no-same-owner usr/local/lib/muyu-libcamera
 ch /usr/local/src/muyu-gpumon/build.sh
+mkdir -p "$R"/home/muyu/{Documents,Downloads,Music,Pictures,Public,Templates,Videos}
 chroot "$R" chown -R muyu:muyu /home/muyu
 svc="systemd-resolved NetworkManager bluetooth sshd sddm muyu-usb muyu-zram muyu-kb-auth muyu-sensors-import muyu-slot-ok muyu-pen-charger muyu-power-mode hexagonrpcd-muyu iio-sensor-proxy"; [ -e "$R/usr/lib/systemd/system/keyd.service" ] && svc="$svc keyd"
 for s in $svc; do ch systemctl enable "$s" >/dev/null 2>&1 && echo "enabled $s" || echo "NOT ENABLED $s"; done
