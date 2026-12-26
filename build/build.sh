@@ -91,7 +91,8 @@ images() {
 	bash "$H/installer/build.sh" "$W/ird-inst" "$W/ird" "$W/arm64/splitdata" "$ANDROID" "$LINUX"
 	box 'export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- KBUILD_BUILD_USER=builder KBUILD_BUILD_HOST=local; cd /work/linux; O=/work/out; D=$O/arch/arm64/boot
 	for k in linux:ird installer:ird-inst; do
-		scripts/config --file $O/.config --set-str INITRAMFS_SOURCE /work/${k#*:} --set-val INITRAMFS_ROOT_UID $(id -u) --set-val INITRAMFS_ROOT_GID $(id -g); make -s O=$O olddefconfig
+		scripts/config --file $O/.config --set-str INITRAMFS_SOURCE /work/${k#*:} --set-val INITRAMFS_ROOT_UID $(id -u) --set-val INITRAMFS_ROOT_GID $(id -g) -e INITRAMFS_COMPRESSION_ZSTD -d INITRAMFS_COMPRESSION_GZIP
+		make -s O=$O olddefconfig; grep -qx CONFIG_INITRAMFS_COMPRESSION_ZSTD=y $O/.config	# gzip would exceed the 64 MiB limit of the bootloader
 		rm -f $O/arch/arm64/kernel/setup.o; nice make -s -j'"$JOBS"' O=$O Image; cat $D/Image $D/dts/qcom/sm8635-xiaomi-muyu.dtb > /work/${k%:*}.kernel; python3 /repo/tools/packboot.py /work/${k%:*}.kernel /work/${k%:*}.img; done'
 	python3 "$H/tools/camera_rotation.py" "$W/linux.img" "$OUT/boot-linux.img"; cp "$W/installer.img" "$OUT/"
 	bash "$H/android-module/build.sh" "$OUT/hyperos-bootmenu-module.zip" "$W/arm64/slotctl" "$ANDROID" "$LINUX"
