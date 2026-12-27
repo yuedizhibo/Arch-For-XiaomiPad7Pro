@@ -1,0 +1,16 @@
+#!/bin/sh
+# The private Mesa libraries only fit the Mesa release they were built from.
+# After an update of the system's Mesa this switches them off, so that the
+# system's own libraries are used again.
+want=$(cat /usr/local/lib/muyu-mesa/built-for 2>/dev/null) || exit 0
+have=$(pacman -Q mesa 2>/dev/null | cut -d' ' -f2)
+conf=/etc/ld.so.conf.d/00-muyu-mesa.conf
+if [ "$want" = "$have" ]; then
+	printf '%s\n' /usr/local/lib/muyu-mesa > "$conf"
+	echo "muyu-mesa: active for mesa $have"
+else
+	rm -f "$conf"
+	echo "muyu-mesa: built for mesa $want, installed is $have: switched off."
+	echo "muyu-mesa: the fixes for the Adreno 735 are inactive until the package is rebuilt."
+fi
+ldconfig

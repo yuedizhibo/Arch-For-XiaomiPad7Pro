@@ -26,7 +26,7 @@
 | 功能 | 状态 |
 |---|---|
 | 开机中文菜单（音量键、电源键、触屏） | ✅ |
-| GPU 加速（Adreno 735，freedreno）、120 Hz 屏幕 | ✅ |
+| GPU 加速（OpenGL、Vulkan）、120 Hz 屏幕 | ✅ 建议再装 [显卡驱动修复](mesa/README.md) |
 | 触控、磁吸键盘和触摸板、自动旋转 | ✅ |
 | 屏幕键盘中文输入 | ✅ 已修复在 Firefox 里拼音还没选词就上屏的问题 |
 | Wi-Fi、蓝牙、扬声器、麦克风 | ✅ |
@@ -51,6 +51,7 @@
 | `installer/` | 只在内存里运行的安装器和电脑端程序 `pad.py` |
 | `android-module/` | KernelSU/Magisk 模块，让 HyperOS 重启后也出菜单 |
 | `rootfs/` | Arch Linux 系统的构建脚本、配置和补丁 |
+| `mesa/` | Adreno 735 的显卡驱动补丁和打包脚本 |
 | `tools/` | 电脑端小工具 |
 
 ## 致谢

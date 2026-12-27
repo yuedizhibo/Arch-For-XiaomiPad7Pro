@@ -1,0 +1,43 @@
+--- a/src/gallium/drivers/freedreno/a6xx/fd6_emit.cc
++++ b/src/gallium/drivers/freedreno/a6xx/fd6_emit.cc
+@@ -952,7 +952,7 @@
+ {
+    struct fd_screen *screen = ctx->screen;
+ 
+-   fd_crb crb(cs, 84);
++   fd_crb crb(cs, 92);
+ 
+    crb.add(SP_GFX_USIZE(CHIP));
+    crb.add(A6XX_TPL1_PS_ROTATION_CNTL());
+@@ -990,6 +990,15 @@
+       crb.add(VPC_RAST_STREAM_CNTL_V2(CHIP));
+ 
+    crb.add(PC_STEREO_RENDERING_CNTL(CHIP));
++   if (CHIP >= A7XX) {
++      /* Multiview is not used here, but a Vulkan process that ran before on
++       * the same ring can have left it on.  With VPC still in multiview mode
++       * and PC not, the next binning pass hangs:
++       */
++      crb.add(PC_STEREO_RENDERING_VIEWMASK(CHIP));
++      crb.add(VPC_STEREO_RENDERING_CNTL(CHIP));
++      crb.add(VPC_STEREO_RENDERING_VIEWMASK(CHIP));
++   }
+    crb.add(A6XX_TPL1_PS_SWIZZLE_CNTL());
+    crb.add(GRAS_SU_CONSERVATIVE_RAS_CNTL(CHIP));
+    crb.add(GRAS_SU_VS_SIV_CNTL(CHIP));
+@@ -1043,6 +1052,15 @@
+       crb.add(PC_TF_BUFFER_SIZE(CHIP, FD6_TESS<CHIP>::FACTOR_SIZE));
+ 
+       if (screen->info->props.has_attachment_shading_rate) {
++         /* Same for variable rate shading: don't inherit an enabled shading
++          * rate attachment that belongs to another process.
++          */
++         crb.add(A6XX_RB_VRS_CONFIG());
++         crb.add(SP_VRS_CONFIG(CHIP));
++         crb.add(GRAS_VRS_CONFIG(CHIP));
++         crb.add(GRAS_QUALITY_BUFFER_INFO(CHIP));
++         crb.add(GRAS_QUALITY_BUFFER_DIMENSION(CHIP));
++
+          for (int i = 0; i < 2; i++) {
+             crb.add(GRAS_LRZ_QUALITY_LOOKUP_TABLE_REG(CHIP, i, fd_gras_shading_rate_lut(i)));
+          }

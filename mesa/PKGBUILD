@@ -1,0 +1,59 @@
+# Private Mesa libraries for the Xiaomi Pad 7 Pro (Adreno 735)
+#
+# Only two libraries of Mesa are replaced: the OpenGL driver (libgallium) and
+# the Vulkan driver (turnip).  They go to a folder of their own that the
+# library loader searches first; the packages mesa and vulkan-freedreno stay
+# untouched.  When the system's Mesa is updated, muyu-mesa-check switches the
+# private libraries off.  To go back at any time: pacman -R muyu-mesa
+#
+# Rebuild for a new Mesa: set _mesa and _mesapkg to the installed version
+# (pacman -Q mesa) and run makepkg -si.
+pkgname=muyu-mesa
+_mesa=26.3.3
+_mesapkg=1:26.3.3-1
+pkgver=26.3.3
+pkgrel=1
+pkgdesc='Mesa fixes for the Adreno 735: GPU hangs next to Vulkan programs, stale compressed images'
+arch=(aarch64)
+url=https://www.mesa3d.org
+license=(MIT)
+depends=(mesa vulkan-freedreno llvm-libs)
+makedepends=(meson ninja llvm glslang bison flex python-mako python-yaml python-packaging
+             wayland-protocols libva libclc elfutils xorgproto libxrandr)
+options=(!lto !debug)
+install=muyu-mesa.install
+source=("https://archive.mesa3d.org/mesa-$_mesa.tar.xz"
+        0001-freedreno-a6xx-reset-multiview-and-vrs-state.patch
+        0002-tu-enable-the-ubwc-coherency-workaround-on-a735.patch
+        muyu-mesa-check
+        muyu-mesa.hook)
+sha256sums=(36d5dd6f96244ceb3ab27e93cd20da63c8c57800151d032955d4d7adc81df025
+            SKIP SKIP SKIP SKIP)
+
+# "1:26.3.3-1" -> "26.3.3-arch1.1", the version Arch puts into the library name
+_libver() { local e=${_mesapkg%%:*} v=${_mesapkg#*:}; echo "${v%-*}-arch$e.${v##*-}"; }
+
+prepare() {
+	cd "mesa-$_mesa"
+	local p; for p in ../0*.patch; do patch -Np1 < "$p"; done
+	_libver > VERSION
+}
+
+build() {
+	meson setup build "mesa-$_mesa" --prefix=/usr --libdir=lib --buildtype=plain --optimization 2 \
+		-D b_ndebug=true -D freedreno-kmds=msm,virtio \
+		-D gallium-drivers=freedreno,zink,llvmpipe,softpipe,virgl -D vulkan-drivers=freedreno \
+		-D gallium-extra-hud=true -D gallium-rusticl=false -D gallium-va=enabled -D teflon=false \
+		-D video-codecs=all -D libunwind=disabled -D valgrind=disabled -D html-docs=disabled \
+		-D llvm=enabled -D shared-llvm=enabled -D platforms=x11,wayland \
+		-D vulkan-layers= -D vulkan-loader-rpath= -D vulkan-manifest-per-architecture=false
+	ninja -C build "src/gallium/targets/dri/libgallium-$(_libver).so" src/freedreno/vulkan/libvulkan_freedreno.so
+}
+
+package() {
+	local d="$pkgdir/usr/local/lib/muyu-mesa"
+	install -Dm755 "build/src/gallium/targets/dri/libgallium-$(_libver).so" build/src/freedreno/vulkan/libvulkan_freedreno.so -t "$d"
+	install -Dm755 muyu-mesa-check "$d/check"
+	echo "$_mesapkg" > "$d/built-for"
+	install -Dm644 muyu-mesa.hook "$pkgdir/usr/share/libalpm/hooks/90-muyu-mesa.hook"
+}

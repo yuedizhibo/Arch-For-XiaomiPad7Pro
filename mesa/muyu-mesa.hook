@@ -1,0 +1,12 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = mesa
+Target = vulkan-freedreno
+Target = muyu-mesa
+
+[Action]
+Description = Checking the private Mesa libraries for the Adreno 735...
+When = PostTransaction
+Exec = /usr/local/lib/muyu-mesa/check
