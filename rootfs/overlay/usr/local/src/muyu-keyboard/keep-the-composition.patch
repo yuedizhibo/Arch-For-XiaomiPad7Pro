@@ -1,0 +1,217 @@
+--- a/src/inputlisteneritem.h
++++ b/src/inputlisteneritem.h
+@@ -8,8 +8,10 @@
+ 
+ #pragma once
+ 
++#include <QElapsedTimer>
+ #include <QQuickItem>
+ #include <QQuickWindow>
++#include <QStringList>
+ #include <QVirtualKeyboardInputEngine>
+ #include <qqmlintegration.h>
+ 
+@@ -55,7 +57,42 @@
+     void keyNavigationReleased(int key);
+ 
+ private:
++    enum class TextChange {
++        External, ///< The user or the application changed the text or moved the cursor
++        Own, ///< Only the result of something this keyboard has sent
++        OwnLatest, ///< The same, and everything committed so far is in it
++    };
++
++    /**
++     * Compare the surrounding text last reported by the application with what has been
++     * sent since the composition began.
++     */
++    TextChange classifyTextChange() const;
++
++    /**
++     * Remember what is being sent to the application, for classifyTextChange().
++     */
++    void trackComposition(const QString &commit, const QString &preedit, bool replaced);
++
++    /**
++     * Forget the current composition.
++     */
++    void clearComposition();
++
+     InputPlugin m_input;
+     OverlayController *m_overlayController = nullptr;
+     bool m_keyboardNavigationActive = false;
++
++    // The composition currently being edited, empty if there is none
++    QString m_preedit;
++    // Every preedit string sent since the composition began. The application reports
++    // back with a delay, so an older one may still turn up.
++    QStringList m_sentPreedits;
++    // Text before the cursor without the composition: as reported by the application,
++    // followed by the versions that result from the strings committed since then
++    QStringList m_textsBefore;
++    // Text after the cursor without the composition
++    QString m_textAfter;
++    // Time since something was sent to the application
++    QElapsedTimer m_sinceSent;
+ };
+--- a/src/inputlisteneritem.cpp
++++ b/src/inputlisteneritem.cpp
+@@ -19,6 +19,7 @@
+ #include <QLoggingCategory>
+ #include <QTextFormat>
+ 
++#include <algorithm>
+ #include <set>
+ 
+ #include <QtWaylandClient/private/qwaylandwindow_p.h>
+@@ -60,6 +61,7 @@
+ 
+     connect(&m_input, &InputPlugin::contextChanged, this, [this] {
+         const bool hasContext = m_input.hasContext();
++        clearComposition();
+ 
+         // Cancel any pending overlay state when the input context changes (focus loss or target swap)
+         if (m_overlayController) {
+@@ -89,6 +91,25 @@
+                 QGuiApplication::inputMethod()->setVisible(true);
+             }
+ 
++            // Many applications report the surrounding text again for every preedit string.
++            // Qt VirtualKeyboard takes a change of it for a cursor movement by the user and
++            // commits the current composition: with Pinyin and other CJK input methods, each
++            // key press would insert the first candidate. So don't tell it about changes that
++            // only are the result of what we have sent.
++            TextChange change = classifyTextChange();
++            // Firefox is one report behind and in between reports parts of older preedit strings.
++            // What arrives shortly after we have sent something is an answer to it.
++            constexpr int answerTime = 1000; // ms
++            if (change == TextChange::External && m_sinceSent.isValid() && !m_sinceSent.hasExpired(answerTime)) {
++                change = TextChange::Own;
++            }
++            if (change != TextChange::External && !m_preedit.isEmpty()) {
++                return;
++            }
++            if (change != TextChange::Own) {
++                clearComposition();
++            }
++
+             // Update vkbd input method only if the virtual keyboard panel is shown
+             if (window()->isExposed()) {
+                 QGuiApplication::inputMethod()->update(Qt::ImSurroundingText);
+@@ -96,10 +117,12 @@
+         }
+     });
+     connect(&m_input, &InputPlugin::deactivate, this, [this] {
++        clearComposition();
+         QGuiApplication::inputMethod()->setVisible(false);
+         QGuiApplication::inputMethod()->reset();
+     });
+-    connect(&m_input, &InputPlugin::resetRequested, this, [] {
++    connect(&m_input, &InputPlugin::resetRequested, this, [this] {
++        clearComposition();
+         QGuiApplication::inputMethod()->reset();
+     });
+     connect(QGuiApplication::inputMethod(), &QInputMethod::visibleChanged, this, [this] {
+@@ -394,6 +417,8 @@
+         }
+     }
+ 
++    trackComposition(commit, preedit, needsReplacement);
++
+     // Commit string if there is something to commit, or we did a replacement
+     if (needsReplacement || !commit.isEmpty()) {
+         m_input.commit(commit);
+@@ -429,4 +454,93 @@
+     m_input.setPreEditString(preedit);
+ }
+ 
++void InputListenerItem::clearComposition()
++{
++    m_preedit.clear();
++    m_sentPreedits.clear();
++    m_textsBefore.clear();
++    m_textAfter.clear();
++    m_sinceSent.invalidate();
++}
++
++void InputListenerItem::trackComposition(const QString &commit, const QString &preedit, bool replaced)
++{
++    if (replaced) {
++        // Characters around the cursor were deleted, the text around it isn't known any more
++        clearComposition();
++        m_preedit = preedit;
++        m_sinceSent.start();
++        return;
++    }
++
++    if (m_textsBefore.isEmpty()) {
++        if (preedit.isEmpty()) {
++            m_preedit.clear();
++            return;
++        }
++        // cursorPos and anchorPos are in bytes. Selected text is replaced by the composition.
++        const QByteArray text = m_input.surroundingText().toUtf8();
++        const int start = qBound(0, int(qMin(m_input.cursorPos(), m_input.anchorPos())), text.size());
++        const int end = qBound(start, int(qMax(m_input.cursorPos(), m_input.anchorPos())), text.size());
++        m_textsBefore = {QString::fromUtf8(text.first(start))};
++        m_textAfter = QString::fromUtf8(text.mid(end));
++    }
++
++    if (!commit.isEmpty()) {
++        m_textsBefore.append(m_textsBefore.last() + commit);
++        if (m_textsBefore.size() > 8) {
++            m_textsBefore.removeFirst();
++        }
++    }
++    if (!preedit.isEmpty() && !m_sentPreedits.contains(preedit)) {
++        m_sentPreedits.append(preedit);
++        if (m_sentPreedits.size() > 64) {
++            m_sentPreedits.removeFirst();
++        }
++    }
++    m_preedit = preedit;
++    m_sinceSent.start();
++}
++
++InputListenerItem::TextChange InputListenerItem::classifyTextChange() const
++{
++    if (m_textsBefore.isEmpty() || m_input.cursorPos() != m_input.anchorPos()) {
++        return TextChange::External;
++    }
++
++    const QByteArray text = m_input.surroundingText().toUtf8();
++    const int cursor = qBound(0, int(m_input.cursorPos()), text.size());
++    const QString before = QString::fromUtf8(text.first(cursor));
++    const QString after = QString::fromUtf8(text.mid(cursor));
++
++    // Applications may send only a part of a long text, so compare what is next to the cursor
++    constexpr int maxLength = 64;
++    const auto matches = [&](const QString &knownBefore, const QString &preedit) {
++        // The preedit string may or may not be part of the surrounding text, with the cursor anywhere in it
++        for (int i = 0; i <= preedit.size(); ++i) {
++            const QString expectedBefore = knownBefore + preedit.first(i);
++            const QString expectedAfter = preedit.mid(i) + m_textAfter;
++            const bool sameBefore = knownBefore.size() < maxLength ? before == expectedBefore : before.endsWith(expectedBefore.last(maxLength));
++            const bool sameAfter = m_textAfter.size() < maxLength ? after == expectedAfter : after.startsWith(expectedAfter.first(maxLength));
++            if (sameBefore && sameAfter) {
++                return true;
++            }
++        }
++        return false;
++    };
++    const auto matchesAny = [&](const QString &knownBefore) {
++        return matches(knownBefore, QString()) || std::any_of(m_sentPreedits.cbegin(), m_sentPreedits.cend(), [&](const QString &preedit) {
++            return matches(knownBefore, preedit);
++        });
++    };
++
++    if (matchesAny(m_textsBefore.last())) {
++        return TextChange::OwnLatest;
++    }
++    if (std::any_of(m_textsBefore.cbegin(), m_textsBefore.cend(), matchesAny)) {
++        return TextChange::Own;
++    }
++    return TextChange::External;
++}
++
+ #include "moc_inputlisteneritem.cpp"

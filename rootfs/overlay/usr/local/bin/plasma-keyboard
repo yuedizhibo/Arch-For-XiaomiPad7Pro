@@ -1,0 +1,5 @@
+#!/bin/sh
+# On-screen keyboard with a fix for Chinese input in Firefox (source: /usr/local/src/muyu-keyboard). If a system update made it unusable, start the original.
+k=/usr/local/lib/muyu-keyboard/plasma-keyboard
+if [ -x $k ] && ! ldd -r $k 2>&1 | grep -qE "not found|undefined symbol"; then exec $k "$@"; fi
+exec /usr/bin/plasma-keyboard "$@"

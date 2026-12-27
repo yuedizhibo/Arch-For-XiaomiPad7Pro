@@ -9,7 +9,8 @@
 | `rootfs/patches/devauth-muyu-path.patch` | [map220v/sheng_devauth](https://github.com/map220v/sheng_devauth) | 按原项目 |
 | `rootfs/overlay/usr/local/lib/muyu-kamoso/`、`…/src/muyu-kamoso/` | [Kamoso 26.12.0](https://invent.kde.org/multimedia/kamoso) 加本仓库的 `switch-camera.patch` | GPL-2.0-or-later |
 | `rootfs/overlay/usr/local/src/muyu-libcamera/` | [libcamera 0.7.2](https://gitlab.freedesktop.org/camera/libcamera) 加本仓库的 `gpu-stats-window.patch` | LGPL-2.1-or-later |
+| `rootfs/overlay/usr/local/lib/muyu-keyboard/`、`…/src/muyu-keyboard/` | [plasma-keyboard 6.8.4](https://invent.kde.org/plasma/plasma-keyboard) 加本仓库的 `keep-the-composition.patch` | GPL-2.0-only OR GPL-3.0-only |
 
-以上两个已编译的程序，对应源码是表中的上游版本加同目录的补丁，编译方法在各自的 `README` 和 `build.sh` 里。
+以上三个已编译的程序，对应源码是表中的上游版本加同目录的补丁，编译方法在各自的 `README` 和 `build.sh` 里。
 
 构建时下载、不包含在仓库里的内容（固件、内核源码、软件包）按各自许可使用。
